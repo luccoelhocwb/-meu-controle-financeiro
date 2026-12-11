@@ -322,8 +322,8 @@
     if (message) {
       $("payMessage").textContent = message;
     }
-
-    $("payButton").onclick = async () => {
+    
+      $("payButton").onclick = async () => {
   const button = $("payButton");
   const output = $("payMessage");
 
@@ -361,6 +361,18 @@
     }
 
     location.href = data.payment_url;
+
+  } catch (error) {
+    console.error("Erro no pagamento:", error);
+
+    output.textContent =
+      "Erro ao gerar pagamento: " +
+      (error.message || "Tente novamente.");
+
+    button.disabled = false;
+  }
+};
+      location.href = data.payment_url;
 
   } catch (error) {
     console.error("Erro no pagamento:", error);
