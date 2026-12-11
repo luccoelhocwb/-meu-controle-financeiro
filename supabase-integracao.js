@@ -5,6 +5,7 @@
   const SUPABASE_URL = "https://kfhqqdifpiothfrgfcja.supabase.co";
   const SUPABASE_KEY = "sb_publishable_lzvcRorQ6DvCHa5NtalhJQ_CStsQABJ";
   const SITE_URL = "https://luccoelhocwb.github.io/-meu-controle-financeiro/";
+  const ADMIN_EMAIL = "luccoelhowb@gmail.com";
 
   const $ = id => document.getElementById(id);
 
@@ -21,19 +22,16 @@
       const script = document.createElement("script");
       script.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
       script.onload = resolve;
-      script.onerror = () => reject(new Error("Falha ao carregar o Supabase."));
+      script.onerror = () =>
+        reject(new Error("Falha ao carregar o Supabase."));
       document.head.appendChild(script);
     });
   }
 
   function showMessage(text) {
     const element = $("authMessage");
-
-    if (element) {
-      element.textContent = text;
-    } else {
-      console.log("[Financeiro Pro]", text);
-    }
+    if (element) element.textContent = text;
+    else console.log("[Financeiro Pro]", text);
   }
 
   function showNotice(text) {
@@ -63,9 +61,12 @@
       if (!value) return null;
 
       return {
-        transactions: Array.isArray(value.transactions) ? value.transactions : [],
-        budgets: Array.isArray(value.budgets) ? value.budgets : [],
-        goals: Array.isArray(value.goals) ? value.goals : []
+        transactions: Array.isArray(value.transactions)
+          ? value.transactions : [],
+        budgets: Array.isArray(value.budgets)
+          ? value.budgets : [],
+        goals: Array.isArray(value.goals)
+          ? value.goals : []
       };
     } catch {
       return null;
@@ -94,14 +95,11 @@
 
     const results = await Promise.all(
       tables.map(table =>
-        client.from(table)
-          .select("*")
-          .eq("user_id", user.id)
+        client.from(table).select("*").eq("user_id", user.id)
       )
     );
 
     const failed = results.find(result => result.error);
-
     if (failed) throw failed.error;
 
     const [transactions, budgets, goals] = results.map(r => r.data);
@@ -136,9 +134,7 @@
 
   function prepareRows(table, items, userId) {
     return items.map(item => {
-      if (!validUUID(item.id)) {
-        item.id = uuid();
-      }
+      if (!validUUID(item.id)) item.id = uuid();
 
       if (table === "transactions") {
         return {
@@ -214,16 +210,16 @@
           }
 
           const deletion = await query;
-
           if (deletion.error) throw deletion.error;
         }
       } while (syncAgain && cloudReady);
 
       hideNotice();
-
     } catch (error) {
       console.error("Erro na sincronização:", error);
-      showNotice("Não foi possível sincronizar os dados. Verifique sua conexão.");
+      showNotice(
+        "Não foi possível sincronizar os dados. Verifique sua conexão."
+      );
     } finally {
       syncing = false;
     }
@@ -270,8 +266,246 @@
     document.body.appendChild(button);
   }
 
+  function showPaywall(message) {
+    cloudReady = false;
+
+    const app = document.querySelector(".app");
+    if (app) app.style.display = "none";
+
+    $("financeAuth")?.remove();
+    $("financePaywall")?.remove();
+    $("financeLogout")?.remove();
+
+    const box = document.createElement("div");
+    box.id = "financePaywall";
+
+    box.style.cssText = `
+      max-width:420px;
+      margin:50px auto;
+      padding:25px;
+      background:white;
+      color:#18243b;
+      border-radius:15px;
+      font-family:Arial,sans-serif;
+      box-shadow:0 5px 25px #0002;
+      text-align:center;
+    `;
+
+    box.innerHTML = `
+      <h2>Financeiro Pro</h2>
+      <h1 style="color:#4169e1;font-size:36px">R$ 9,90</h1>
+      <p>Tenha acesso ao painel por 30 dias.</p>
+      <p style="font-size:13px;color:#666">
+        Após o período, será necessário realizar uma nova compra.
+      </p>
+
+      <button id="payButton"
+        style="width:100%;padding:14px;background:#15966b;color:white;border:0;border-radius:8px;font-size:16px;margin-top:12px">
+        Assinar por R$ 9,90
+      </button>
+
+      <button id="checkPaymentButton"
+        style="width:100%;padding:12px;background:#4169e1;color:white;border:0;border-radius:8px;margin-top:10px">
+        Já paguei — verificar pagamento
+      </button>
+
+      <button id="payLogout"
+        style="width:100%;padding:12px;background:#eee;color:#333;border:0;border-radius:8px;margin-top:10px">
+        Sair da conta
+      </button>
+
+      <p id="payMessage" style="font-size:13px;overflow-wrap:anywhere"></p>
+    `;
+
+    document.body.prepend(box);
+
+    if (message) {
+      $("payMessage").textContent = message;
+    }
+
+    $("payButton").onclick = async () => {
+      const button = $("payButton");
+      const output = $("payMessage");
+
+      button.disabled = true;
+      output.textContent = "Gerando seu link de pagamento...";
+
+      try {
+        const { data, error } = await client.functions.invoke(
+          "create-payment-link",
+          { body: {} }
+        );
+
+        if (error) throw error;
+
+        if (!data?.payment_url) {
+          throw new Error(
+            data?.error || "Não foi possível gerar o pagamento."
+          );
+        }
+
+        location.href = data.payment_url;
+      } catch (error) {
+        console.error(error);
+        output.textContent =
+          "Erro ao gerar pagamento: " +
+          (error.message || "Tente novamente.");
+        button.disabled = false;
+      }
+    };
+
+    $("checkPaymentButton").onclick = async () => {
+      $("payMessage").textContent =
+        "Verificando pagamento...";
+
+      await checkPaymentReturn(true);
+    };
+
+    $("payLogout").onclick = async () => {
+      await client.auth.signOut();
+      location.reload();
+    };
+  }
+
+  function getPaymentParams() {
+    const params = new URLSearchParams(location.search);
+
+    return {
+      order_nsu: params.get("order_nsu"),
+      transaction_nsu: params.get("transaction_nsu"),
+      slug: params.get("slug")
+    };
+  }
+
+  async function clearPaymentParams() {
+    const cleanUrl = location.origin + location.pathname;
+    history.replaceState({}, document.title, cleanUrl);
+  }
+
+  async function checkPaymentReturn(showResult) {
+    const payment = getPaymentParams();
+
+    if (
+      !payment.order_nsu ||
+      !payment.transaction_nsu ||
+      !payment.slug
+    ) {
+      if (showResult) {
+        const output = $("payMessage");
+        if (output) {
+          output.textContent =
+            "Não encontramos os dados de retorno do pagamento. Se acabou de pagar, aguarde alguns instantes e tente novamente.";
+        }
+      }
+      return false;
+    }
+
+    try {
+      const { data, error } = await client.functions.invoke(
+        "confirm-payment",
+        {
+          body: {
+            order_nsu: payment.order_nsu,
+            transaction_nsu: payment.transaction_nsu,
+            slug: payment.slug
+          }
+        }
+      );
+
+      if (error) throw error;
+
+      if (!data?.success || data?.paid !== true) {
+        throw new Error(
+          data?.message || "Pagamento ainda não confirmado."
+        );
+      }
+
+      await clearPaymentParams();
+
+      if (showResult) {
+        const output = $("payMessage");
+        if (output) {
+          output.textContent =
+            "Pagamento confirmado! Carregando seu painel...";
+        }
+      }
+
+      return true;
+    } catch (error) {
+      console.error("Erro ao confirmar pagamento:", error);
+
+      if (showResult) {
+        const output = $("payMessage");
+        if (output) {
+          output.textContent =
+            error.message || "Não foi possível confirmar o pagamento.";
+        }
+      }
+
+      return false;
+    }
+  }
+
+  async function hasActiveSubscription(user) {
+    const { data, error } = await client
+      .from("subscriptions")
+      .select("status, expires_at")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    return !!data &&
+      data.status === "active" &&
+      data.expires_at &&
+      new Date(data.expires_at).getTime() > Date.now();
+  }
+
   async function start(user) {
-    showMessage("Carregando seus dados...");
+    showMessage("Verificando sua conta...");
+
+    currentUser = user;
+
+    const isAdmin =
+      (user.email || "").toLowerCase() === ADMIN_EMAIL;
+
+    if (!isAdmin) {
+      const payment = getPaymentParams();
+
+      if (
+        payment.order_nsu &&
+        payment.transaction_nsu &&
+        payment.slug
+      ) {
+        const confirmed = await checkPaymentReturn(false);
+
+        if (!confirmed) {
+          showPaywall(
+            "Ainda não conseguimos confirmar seu pagamento. Tente verificar novamente."
+          );
+          return;
+        }
+      }
+
+      let active = false;
+
+      try {
+        active = await hasActiveSubscription(user);
+      } catch (error) {
+        console.error(error);
+        showPaywall(
+          "Não foi possível verificar sua assinatura. Tente novamente."
+        );
+        return;
+      }
+
+      if (!active) {
+        showPaywall(
+          "Sua assinatura não está ativa. Assine para liberar o painel."
+        );
+        return;
+      }
+    }
 
     let cloud;
 
@@ -303,12 +537,11 @@
       JSON.stringify(db)
     );
 
-    currentUser = user;
-
     const app = document.querySelector(".app");
     const loginBox = $("financeAuth");
 
     if (loginBox) loginBox.remove();
+    $("financePaywall")?.remove();
 
     app.style.display = "";
 
@@ -321,7 +554,9 @@
       render();
     } catch (error) {
       console.error("Erro ao mostrar painel:", error);
-      showNotice("Ocorreu um erro ao montar o painel. Atualize a página.");
+      showNotice(
+        "Ocorreu um erro ao montar o painel. Atualize a página."
+      );
       return;
     }
 
@@ -376,7 +611,8 @@
         Criar conta
       </button>
 
-      <p id="authMessage" style="font-size:13px;overflow-wrap:anywhere"></p>
+      <p id="authMessage"
+        style="font-size:13px;overflow-wrap:anywhere"></p>
     `;
 
     document.body.prepend(box);
@@ -386,12 +622,15 @@
       const password = $("authPass").value;
 
       if (!email || password.length < 6) {
-        showMessage("Informe um e-mail válido e uma senha com pelo menos 6 caracteres.");
+        showMessage(
+          "Informe um e-mail válido e uma senha com pelo menos 6 caracteres."
+        );
         return;
       }
 
       $("authLogin").disabled = true;
       $("authRegister").disabled = true;
+
       showMessage("Aguarde...");
 
       try {
@@ -424,7 +663,6 @@
         if (result.data.user) {
           await start(result.data.user);
         }
-
       } catch (error) {
         showMessage("Erro: " + error.message);
       } finally {
@@ -461,7 +699,6 @@
     if (data.session) {
       await start(data.session.user);
     }
-
   } catch (error) {
     console.error(error);
     showMessage("Erro ao iniciar: " + error.message);
