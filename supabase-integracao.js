@@ -1,179 +1,92 @@
 
 (async function () {
+  "use strict";
+
   const SUPABASE_URL = "https://kfhqqdifpiothfrgfcja.supabase.co";
   const SUPABASE_KEY = "sb_publishable_lzvcRorQ6DvCHa5NtalhJQ_CStsQABJ";
   const SITE_URL = "https://luccoelhocwb.github.io/-meu-controle-financeiro/";
 
-  const $ = (id) => document.getElementById(id);
+  const $ = id => document.getElementById(id);
 
-  function loadSupabase() {
+  let client;
+  let currentUser = null;
+  let cloudReady = false;
+  let syncing = false;
+  let syncAgain = false;
+
+  function loadLibrary() {
     return new Promise((resolve, reject) => {
       if (window.supabase?.createClient) return resolve();
 
       const script = document.createElement("script");
       script.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
       script.onload = resolve;
-      script.onerror = () => reject(new Error("Não foi possível carregar o Supabase."));
+      script.onerror = () => reject(new Error("Falha ao carregar o Supabase."));
       document.head.appendChild(script);
     });
   }
 
-  try {
-    await loadSupabase();
-  } catch (error) {
-    alert(error.message);
-    return;
-  }
+  function showMessage(text) {
+    const element = $("authMessage");
 
-  const client = window.supabase.createClient(
-    SUPABASE_URL,
-    SUPABASE_KEY,
-    {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true
-      }
-    }
-  );
-
-  const app = document.querySelector(".app");
-
-  if (!app) {
-    alert("Não foi possível encontrar o painel financeiro.");
-    return;
-  }
-
-  app.style.display = "none";
-
-  const box = document.createElement("div");
-  box.id = "financeAuth";
-  box.style.cssText = `
-    max-width:400px;
-    margin:60px auto;
-    padding:25px;
-    background:white;
-    color:#18243b;
-    border-radius:15px;
-    font-family:Arial,sans-serif;
-    box-shadow:0 5px 25px #0002;
-  `;
-
-  box.innerHTML = `
-    <h2>Financeiro Pro</h2>
-    <p>Entre ou crie sua conta para acessar seus dados.</p>
-
-    <input id="authEmail" type="email"
-      placeholder="Seu e-mail"
-      autocomplete="email"
-      style="width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
-
-    <input id="authPass" type="password"
-      placeholder="Sua senha"
-      autocomplete="current-password"
-      style="width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
-
-    <button id="authLogin"
-      style="width:100%;padding:13px;background:#4169e1;color:white;border:0;border-radius:8px;margin-top:8px">
-      Entrar
-    </button>
-
-    <button id="authRegister"
-      style="width:100%;padding:13px;background:#15966b;color:white;border:0;border-radius:8px;margin-top:8px">
-      Criar conta
-    </button>
-
-    <p id="authMessage" style="font-size:13px;overflow-wrap:anywhere"></p>
-  `;
-
-  document.body.prepend(box);
-
-  function message(text) {
-    $("authMessage").textContent = text;
-  }
-
-  function setLoading(loading) {
-    $("authLogin").disabled = loading;
-    $("authRegister").disabled = loading;
-  }
-
-  async function login(create) {
-    const email = $("authEmail").value.trim();
-    const password = $("authPass").value;
-
-    if (!email || password.length < 6) {
-      message("Informe um e-mail válido e uma senha com pelo menos 6 caracteres.");
-      return;
-    }
-
-    setLoading(true);
-    message("Aguarde...");
-
-    try {
-      let result;
-
-      if (create) {
-        result = await client.auth.signUp({
-          email,
-          password,
-          options: {
-            emailRedirectTo: SITE_URL
-          }
-        });
-      } else {
-        result = await client.auth.signInWithPassword({
-          email,
-          password
-        });
-      }
-
-      if (result.error) throw result.error;
-
-      if (create && !result.data.session) {
-        message("Conta criada! Abra o e-mail de confirmação. Se o link antigo expirou, solicite um novo cadastro ou reenvio de confirmação.");
-        return;
-      }
-
-      if (result.data.user) {
-        await start(result.data.user);
-      }
-    } catch (error) {
-      message("Erro: " + error.message);
-    } finally {
-      setLoading(false);
+    if (element) {
+      element.textContent = text;
+    } else {
+      console.log("[Financeiro Pro]", text);
     }
   }
 
-  $("authLogin").addEventListener("click", () => login(false));
-  $("authRegister").addEventListener("click", () => login(true));
+  function showNotice(text) {
+    let notice = $("cloudNotice");
 
-  const uid = () => crypto.randomUUID();
+    if (!notice) {
+      notice = document.createElement("div");
+      notice.id = "cloudNotice";
+      notice.style.cssText =
+        "position:fixed;bottom:12px;left:12px;right:12px;padding:12px;background:#fff4d6;color:#745719;border-radius:8px;z-index:9999;font:13px Arial";
+      document.body.appendChild(notice);
+    }
 
-  function validId(id) {
-    return typeof id === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    notice.textContent = text;
   }
 
-  let currentUser = null;
-  let syncing = false;
-  let cloudReady = false;
+  function hideNotice() {
+    $("cloudNotice")?.remove();
+  }
 
   function getLocalData() {
     try {
-      const data = JSON.parse(
+      const value = JSON.parse(
         localStorage.getItem("financeProDashboard") || "null"
       );
 
-      if (!data) return null;
+      if (!value) return null;
 
       return {
-        transactions: Array.isArray(data.transactions) ? data.transactions : [],
-        budgets: Array.isArray(data.budgets) ? data.budgets : [],
-        goals: Array.isArray(data.goals) ? data.goals : []
+        transactions: Array.isArray(value.transactions) ? value.transactions : [],
+        budgets: Array.isArray(value.budgets) ? value.budgets : [],
+        goals: Array.isArray(value.goals) ? value.goals : []
       };
     } catch {
       return null;
     }
+  }
+
+  function hasData(data) {
+    return !!data && (
+      data.transactions.length > 0 ||
+      data.budgets.length > 0 ||
+      data.goals.length > 0
+    );
+  }
+
+  function uuid() {
+    return crypto.randomUUID();
+  }
+
+  function validUUID(value) {
+    return typeof value === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
   }
 
   async function loadCloud(user) {
@@ -216,22 +129,16 @@
         id: x.id,
         name: x.name,
         target: Number(x.target_amount),
-        saved: Number(x.current_amount)
+        saved: Number(x.current_amount || 0)
       }))
     };
   }
 
-  function hasData(data) {
-    return data && (
-      data.transactions.length ||
-      data.budgets.length ||
-      data.goals.length
-    );
-  }
-
   function prepareRows(table, items, userId) {
     return items.map(item => {
-      if (!validId(item.id)) item.id = uid();
+      if (!validUUID(item.id)) {
+        item.id = uuid();
+      }
 
       if (table === "transactions") {
         return {
@@ -269,127 +176,284 @@
   }
 
   async function syncCloud() {
-    if (!cloudReady || syncing || !currentUser) return;
+    if (!cloudReady || !currentUser) return;
+
+    if (syncing) {
+      syncAgain = true;
+      return;
+    }
 
     syncing = true;
 
     try {
-      const tables = ["transactions", "budgets", "goals"];
+      do {
+        syncAgain = false;
 
-      for (const table of tables) {
-        const data = prepareRows(
-          table,
-          db[table],
-          currentUser.id
-        );
+        const tables = ["transactions", "budgets", "goals"];
 
-        if (data.length) {
-          const result = await client
+        for (const table of tables) {
+          const data = prepareRows(table, db[table], currentUser.id);
+
+          if (data.length) {
+            const result = await client
+              .from(table)
+              .upsert(data, { onConflict: "id" });
+
+            if (result.error) throw result.error;
+          }
+
+          const ids = data.map(item => item.id);
+
+          let query = client
             .from(table)
-            .upsert(data, { onConflict: "id" });
+            .delete()
+            .eq("user_id", currentUser.id);
 
-          if (result.error) throw result.error;
+          if (ids.length) {
+            query = query.not("id", "in", "(" + ids.join(",") + ")");
+          }
+
+          const deletion = await query;
+
+          if (deletion.error) throw deletion.error;
         }
+      } while (syncAgain && cloudReady);
 
-        const ids = data.map(item => item.id);
+      hideNotice();
 
-        let query = client
-          .from(table)
-          .delete()
-          .eq("user_id", currentUser.id);
-
-        if (ids.length) {
-          query = query.not("id", "in", "(" + ids.join(",") + ")");
-        }
-
-        const deletion = await query;
-
-        if (deletion.error) throw deletion.error;
-      }
     } catch (error) {
       console.error("Erro na sincronização:", error);
-      message("Erro ao sincronizar: " + error.message);
+      showNotice("Não foi possível sincronizar os dados. Verifique sua conexão.");
     } finally {
       syncing = false;
     }
   }
 
-  async function start(user) {
-    message("Carregando seus dados...");
-
-    try {
-      currentUser = user;
-
-      const cloud = await loadCloud(user);
-      const local = getLocalData();
-
-      if (
-        !hasData(cloud) &&
-        hasData(local) &&
-        confirm("Encontramos dados salvos neste aparelho. Deseja importar para sua conta?")
-      ) {
-        db = local;
-      } else {
-        db = cloud;
-      }
-
+  function installSave() {
+    window.save = function () {
       localStorage.setItem(
         "financeProDashboard",
         JSON.stringify(db)
       );
 
-      box.remove();
-      app.style.display = "";
-
-      cloudReady = true;
-
-      const logout = document.createElement("button");
-      logout.textContent = "Sair da conta";
-      logout.style.cssText = `
-        position:fixed;
-        right:12px;
-        bottom:12px;
-        z-index:999;
-        padding:10px;
-        background:#e15c67;
-        color:white;
-        border:0;
-        border-radius:8px;
-      `;
-
-      logout.onclick = async () => {
-        cloudReady = false;
-        await client.auth.signOut();
-        location.reload();
-      };
-
-      document.body.appendChild(logout);
-
-      window.save = function () {
-        localStorage.setItem(
-          "financeProDashboard",
-          JSON.stringify(db)
-        );
-
-        render();
-        syncCloud();
-      };
-
       render();
+      syncCloud();
+    };
+  }
 
-      await syncCloud();
+  function installLogout() {
+    if ($("financeLogout")) return;
 
-      message("");
-    } catch (error) {
+    const button = document.createElement("button");
+    button.id = "financeLogout";
+    button.textContent = "Sair da conta";
+
+    button.style.cssText = `
+      position:fixed;
+      right:12px;
+      bottom:12px;
+      z-index:999;
+      padding:10px 14px;
+      background:#e15c67;
+      color:white;
+      border:0;
+      border-radius:8px;
+      cursor:pointer;
+    `;
+
+    button.onclick = async () => {
       cloudReady = false;
-      currentUser = null;
-      app.style.display = "none";
-      box.style.display = "";
-      message("Não foi possível carregar seus dados: " + error.message);
+      await client.auth.signOut();
+      location.reload();
+    };
+
+    document.body.appendChild(button);
+  }
+
+  async function start(user) {
+    showMessage("Carregando seus dados...");
+
+    let cloud;
+
+    try {
+      cloud = await loadCloud(user);
+    } catch (error) {
+      showMessage("Erro ao carregar dados: " + error.message);
+      return;
     }
+
+    const local = getLocalData();
+
+    if (!hasData(cloud) && hasData(local)) {
+      const importLocal = confirm(
+        "Encontramos dados salvos neste aparelho. Deseja importar esses dados para sua conta?"
+      );
+
+      if (importLocal) {
+        db = local;
+      } else {
+        db = cloud;
+      }
+    } else {
+      db = cloud;
+    }
+
+    localStorage.setItem(
+      "financeProDashboard",
+      JSON.stringify(db)
+    );
+
+    currentUser = user;
+
+    const app = document.querySelector(".app");
+    const loginBox = $("financeAuth");
+
+    if (loginBox) loginBox.remove();
+
+    app.style.display = "";
+
+    installSave();
+    installLogout();
+
+    cloudReady = true;
+
+    try {
+      render();
+    } catch (error) {
+      console.error("Erro ao mostrar painel:", error);
+      showNotice("Ocorreu um erro ao montar o painel. Atualize a página.");
+      return;
+    }
+
+    syncCloud();
+  }
+
+  function createLogin() {
+    const app = document.querySelector(".app");
+
+    if (!app) {
+      alert("Painel financeiro não encontrado.");
+      return;
+    }
+
+    app.style.display = "none";
+
+    const box = document.createElement("div");
+    box.id = "financeAuth";
+
+    box.style.cssText = `
+      max-width:400px;
+      margin:60px auto;
+      padding:25px;
+      background:white;
+      color:#18243b;
+      border-radius:15px;
+      font-family:Arial,sans-serif;
+      box-shadow:0 5px 25px #0002;
+    `;
+
+    box.innerHTML = `
+      <h2>Financeiro Pro</h2>
+      <p>Entre ou crie sua conta para acessar seus dados.</p>
+
+      <input id="authEmail" type="email"
+        placeholder="Seu e-mail"
+        autocomplete="email"
+        style="width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
+
+      <input id="authPass" type="password"
+        placeholder="Sua senha"
+        autocomplete="current-password"
+        style="width:100%;padding:12px;margin:8px 0;box-sizing:border-box">
+
+      <button id="authLogin"
+        style="width:100%;padding:13px;background:#4169e1;color:white;border:0;border-radius:8px;margin-top:8px">
+        Entrar
+      </button>
+
+      <button id="authRegister"
+        style="width:100%;padding:13px;background:#15966b;color:white;border:0;border-radius:8px;margin-top:8px">
+        Criar conta
+      </button>
+
+      <p id="authMessage" style="font-size:13px;overflow-wrap:anywhere"></p>
+    `;
+
+    document.body.prepend(box);
+
+    async function authenticate(create) {
+      const email = $("authEmail").value.trim();
+      const password = $("authPass").value;
+
+      if (!email || password.length < 6) {
+        showMessage("Informe um e-mail válido e uma senha com pelo menos 6 caracteres.");
+        return;
+      }
+
+      $("authLogin").disabled = true;
+      $("authRegister").disabled = true;
+      showMessage("Aguarde...");
+
+      try {
+        let result;
+
+        if (create) {
+          result = await client.auth.signUp({
+            email,
+            password,
+            options: {
+              emailRedirectTo: SITE_URL
+            }
+          });
+        } else {
+          result = await client.auth.signInWithPassword({
+            email,
+            password
+          });
+        }
+
+        if (result.error) throw result.error;
+
+        if (create && !result.data.session) {
+          showMessage(
+            "Cadastro realizado! Verifique seu e-mail e confirme sua conta antes de entrar."
+          );
+          return;
+        }
+
+        if (result.data.user) {
+          await start(result.data.user);
+        }
+
+      } catch (error) {
+        showMessage("Erro: " + error.message);
+      } finally {
+        if ($("authLogin")) $("authLogin").disabled = false;
+        if ($("authRegister")) $("authRegister").disabled = false;
+      }
+    }
+
+    $("authLogin").onclick = () => authenticate(false);
+    $("authRegister").onclick = () => authenticate(true);
   }
 
   try {
+    await loadLibrary();
+
+    client = window.supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_KEY,
+      {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true
+        }
+      }
+    );
+
+    createLogin();
+
     const { data, error } = await client.auth.getSession();
 
     if (error) throw error;
@@ -397,7 +461,9 @@
     if (data.session) {
       await start(data.session.user);
     }
+
   } catch (error) {
-    message("Erro ao verificar sua sessão: " + error.message);
+    console.error(error);
+    showMessage("Erro ao iniciar: " + error.message);
   }
 })();
