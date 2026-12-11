@@ -1,0 +1,19 @@
+# Meu Controle Financeiro — aplicativo instalável
+
+## Arquivos
+- `index.html`: painel financeiro
+- `manifest.webmanifest`: identificação e aparência do app
+- `service-worker.js`: cache para abrir mesmo com conexão instável
+- `icons/`: ícones do aplicativo
+
+## Publicar gratuitamente no GitHub Pages
+1. No GitHub, crie um repositório novo chamado `meu-controle-financeiro`.
+2. Envie todos os arquivos e pastas deste ZIP para a raiz do repositório.
+3. Abra **Settings → Pages**.
+4. Em **Build and deployment**, selecione **Deploy from a branch**.
+5. Escolha a branch `main` e a pasta `/ (root)`, depois salve.
+6. Aguarde o GitHub mostrar o endereço do site. Abra esse endereço no Chrome do Android.
+7. No Chrome, toque em `⋮` e escolha **Instalar app** ou **Adicionar à tela inicial**.
+
+Importante: a instalação PWA exige que o site esteja publicado em HTTPS. O GitHub Pages fornece HTTPS.
+Os dados lançados no painel ficam armazenados no navegador/dispositivo. Faça backups pelo próprio painel e não limpe os dados do navegador sem exportar antes.
