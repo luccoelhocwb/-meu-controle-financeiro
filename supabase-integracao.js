@@ -324,48 +324,53 @@
     }
 
     $("payButton").onclick = async () => {
-      const button = $("payButton");
-      const output = $("payMessage");
+  const button = $("payButton");
+  const output = $("payMessage");
 
-      button.disabled = true;
-      output.textContent = "Gerando seu link de pagamento...";
+  button.disabled = true;
+  output.textContent = "Gerando seu link de pagamento...";
 
-      try {
-        const { data, error } = await client.functions.invoke(
-          "create-payment-link",
-          { body: {} }
-        );
+  try {
+    const { data: sessionData, error: sessionError } =
+      await client.auth.getSession();
 
-        if (error) throw error;
+    if (sessionError) throw sessionError;
 
-        if (!data?.payment_url) {
-          throw new Error(
-            data?.error || "Não foi possível gerar o pagamento."
-          );
+    const token = sessionData.session?.access_token;
+
+    if (!token) {
+      throw new Error("Sua sessão expirou. Entre novamente na sua conta.");
+    }
+
+    const { data, error } = await client.functions.invoke(
+      "create-payment-link",
+      {
+        body: {},
+        headers: {
+          Authorization: "Bearer " + token
         }
-
-        location.href = data.payment_url;
-      } catch (error) {
-        console.error(error);
-        output.textContent =
-          "Erro ao gerar pagamento: " +
-          (error.message || "Tente novamente.");
-        button.disabled = false;
       }
-    };
+    );
 
-    $("checkPaymentButton").onclick = async () => {
-      $("payMessage").textContent =
-        "Verificando pagamento...";
+    if (error) throw error;
 
-      await checkPaymentReturn(true);
-    };
+    if (!data?.payment_url) {
+      throw new Error(
+        data?.error || "Não foi possível gerar o pagamento."
+      );
+    }
 
-    $("payLogout").onclick = async () => {
-      await client.auth.signOut();
-      location.reload();
-    };
+    location.href = data.payment_url;
+
+  } catch (error) {
+    console.error("Erro no pagamento:", error);
+    output.textContent =
+      "Erro ao gerar pagamento: " +
+      (error.message || "Tente novamente.");
+
+    button.disabled = false;
   }
+};
 
   function getPaymentParams() {
     const params = new URLSearchParams(location.search);
